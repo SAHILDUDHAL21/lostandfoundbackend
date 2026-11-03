@@ -1,5 +1,6 @@
 package com.sahil.lostandfound.entity;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
 @Entity
@@ -15,6 +16,10 @@ public class User {
     @Column(unique = true, nullable = false)
     private String email;
 
+    // WRITE_ONLY: accepts the password in login/register/update requests, but it is
+    // NEVER serialized back to the client (previously it leaked in every /api/auth
+    // and /api/users response and was persisted by the browser in localStorage).
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
     private String phone;
 

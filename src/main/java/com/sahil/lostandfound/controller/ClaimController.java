@@ -1,8 +1,11 @@
 package com.sahil.lostandfound.controller;
 
+import com.sahil.lostandfound.config.AuthGuard;
 import com.sahil.lostandfound.entity.Claim;
+import com.sahil.lostandfound.entity.Item;
 import com.sahil.lostandfound.entity.ScammerProfile;
 import com.sahil.lostandfound.repository.ClaimRepository;
+import com.sahil.lostandfound.repository.ItemRepository;
 import com.sahil.lostandfound.repository.ScammerRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +24,12 @@ public class ClaimController {
     @Autowired
     private ScammerRepository scammerRepository;
 
+    @Autowired
+    private ItemRepository itemRepository;
+
+    @Autowired
+    private AuthGuard authGuard;
+
     @GetMapping("/item/{itemId}")
     public List<Claim> getClaimsByItem(@PathVariable Long itemId) {
         return claimRepository.findByItemIdOrderByIdDesc(itemId);
@@ -32,7 +41,13 @@ public class ClaimController {
     }
 
     @PostMapping
-    public ResponseEntity<Claim> submitClaim(@RequestBody Claim claim) {
+    public ResponseEntity<Claim> submitClaim(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                             @RequestBody Claim claim) {
+        String actorEmail = authGuard.requireEmail(authHeader);
+        // Stamp the claimant's email so ownership/deletion is enforceable server-side
+        if (claim.getUserEmail() == null || claim.getUserEmail().isBlank()) {
+            claim.setUserEmail(actorEmail);
+        }
         if (claim.getStatus() == null || claim.getStatus().isBlank()) {
             claim.setStatus("PENDING_VERIFICATION");
         }
@@ -44,8 +59,16 @@ public class ClaimController {
     }
 
     @PutMapping("/{id}/status")
-    public ResponseEntity<Claim> updateClaimStatus(@PathVariable Long id, @RequestParam String status) {
+    public ResponseEntity<Claim> updateClaimStatus(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                                   @PathVariable Long id,
+                                                   @RequestParam String status) {
+        String actorEmail = authGuard.requireEmail(authHeader);
         return claimRepository.findById(id).map(existing -> {
+            // Only the finder who reported the item may accept/reject a claim
+            Item parentItem = itemRepository.findById(existing.getItemId()).orElse(null);
+            if (parentItem != null) {
+                authGuard.requireOwnership(actorEmail, parentItem.getFinderEmail(), "update this claim's status");
+            }
             existing.setStatus(status);
             Claim saved = claimRepository.save(existing);
 
@@ -105,11 +128,13 @@ public class ClaimController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteClaim(@PathVariable Long id) {
-        if (claimRepository.existsById(id)) {
-            claimRepository.deleteById(id);
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+    public ResponseEntity<Void> deleteClaim(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                            @PathVariable Long id) {
+        String actorEmail = authGuard.requireEmail(authHeader);
+        return claimRepository.findById(id).map(existing -> {
+            authGuard.requireOwnership(actorEmail, existing.getUserEmail(), "delete");
+            claimRepository.delete(existing);
+            return ResponseEntity.noContent().<Void>build();
+        }).orElse(ResponseEntity.notFound().build());
     }
 }

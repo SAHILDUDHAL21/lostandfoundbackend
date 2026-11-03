@@ -1,5 +1,7 @@
 package com.sahil.lostandfound.controller;
 
+import com.sahil.lostandfound.config.AuthGuard;
+import com.sahil.lostandfound.config.PasswordService;
 import com.sahil.lostandfound.entity.Claim;
 import com.sahil.lostandfound.entity.Comment;
 import com.sahil.lostandfound.entity.Item;
@@ -13,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/users")
@@ -31,6 +34,12 @@ public class UserController {
     @Autowired
     private CommentRepository commentRepository;
 
+    @Autowired
+    private AuthGuard authGuard;
+
+    @Autowired
+    private PasswordService passwordService;
+
     @GetMapping("/{id}")
     public ResponseEntity<User> getUserById(@PathVariable Long id) {
         return userRepository.findById(id)
@@ -46,8 +55,12 @@ public class UserController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<User> updateUserProfileById(@PathVariable Long id, @RequestBody User updatedData) {
+    public ResponseEntity<User> updateUserProfileById(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                                      @PathVariable Long id,
+                                                      @RequestBody User updatedData) {
+        String actorEmail = authGuard.requireEmail(authHeader);
         return userRepository.findById(id).map(existingUser -> {
+            authGuard.requireOwnership(actorEmail, existingUser.getEmail(), "update this profile");
             boolean nameChanged = updatedData.getFullName() != null && !updatedData.getFullName().isBlank() && !updatedData.getFullName().equals(existingUser.getFullName());
             boolean avatarChanged = updatedData.getAvatar() != null && !updatedData.getAvatar().isBlank() && !updatedData.getAvatar().equals(existingUser.getAvatar());
 
@@ -61,7 +74,7 @@ public class UserController {
                 existingUser.setAvatar(updatedData.getAvatar());
             }
             if (updatedData.getPassword() != null && !updatedData.getPassword().isBlank()) {
-                existingUser.setPassword(updatedData.getPassword());
+                existingUser.setPassword(passwordService.encode(updatedData.getPassword()));
             }
             User saved = userRepository.save(existingUser);
 
@@ -74,8 +87,12 @@ public class UserController {
     }
 
     @PutMapping("/email/{email}")
-    public ResponseEntity<User> updateUserProfileByEmail(@PathVariable String email, @RequestBody User updatedData) {
+    public ResponseEntity<User> updateUserProfileByEmail(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                                         @PathVariable String email,
+                                                         @RequestBody User updatedData) {
+        String actorEmail = authGuard.requireEmail(authHeader);
         return userRepository.findByEmail(email).map(existingUser -> {
+            authGuard.requireOwnership(actorEmail, existingUser.getEmail(), "update this profile");
             boolean nameChanged = updatedData.getFullName() != null && !updatedData.getFullName().isBlank() && !updatedData.getFullName().equals(existingUser.getFullName());
             boolean avatarChanged = updatedData.getAvatar() != null && !updatedData.getAvatar().isBlank() && !updatedData.getAvatar().equals(existingUser.getAvatar());
 
@@ -89,7 +106,7 @@ public class UserController {
                 existingUser.setAvatar(updatedData.getAvatar());
             }
             if (updatedData.getPassword() != null && !updatedData.getPassword().isBlank()) {
-                existingUser.setPassword(updatedData.getPassword());
+                existingUser.setPassword(passwordService.encode(updatedData.getPassword()));
             }
             User saved = userRepository.save(existingUser);
 
@@ -99,10 +116,11 @@ public class UserController {
 
             return ResponseEntity.ok(saved);
         }).orElseGet(() -> {
+            // Auto-create a profile shell for the authenticated user only
             User newUser = new User(
-                updatedData.getFullName() != null ? updatedData.getFullName() : email,
+                updatedData.getFullName() != null && !updatedData.getFullName().isBlank() ? updatedData.getFullName() : email,
                 email,
-                "password123",
+                passwordService.encode(UUID.randomUUID().toString()), // random unusable password
                 updatedData.getPhone(),
                 updatedData.getAvatar(),
                 "USER"

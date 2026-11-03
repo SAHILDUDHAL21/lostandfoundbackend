@@ -1,6 +1,7 @@
 package com.sahil.lostandfound.config;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
@@ -42,13 +43,21 @@ public class JwtUtil {
         return extractAllClaims(token).getSubject();
     }
 
-    public boolean isTokenExpired(String token) {
-        return extractAllClaims(token).getExpiration().before(new Date());
-    }
-
-    public boolean validateToken(String token, String email) {
-        final String extractedEmail = extractEmail(token);
-        return (extractedEmail.equals(email) && !isTokenExpired(token));
+    /**
+     * Parses the token exactly ONCE and validates signature + expiration.
+     * Returns the email when the token is valid, or null for any invalid/expired token.
+     * Fixes the previous flow that parsed the token 3 separate times per request.
+     */
+    public String extractValidEmail(String token) {
+        try {
+            Claims claims = extractAllClaims(token); // throws on bad signature / malformed token
+            Date expiration = claims.getExpiration();
+            if (expiration != null && expiration.before(new Date())) return null;
+            String subject = claims.getSubject();
+            return (subject == null || subject.isBlank()) ? null : subject;
+        } catch (JwtException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private Claims extractAllClaims(String token) {

@@ -7,6 +7,9 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Component
 public class DataInitializer implements CommandLineRunner {
 
@@ -21,6 +24,12 @@ public class DataInitializer implements CommandLineRunner {
 
     @Autowired
     private ScammerRepository scammerRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PasswordService passwordService;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -55,6 +64,34 @@ public class DataInitializer implements CommandLineRunner {
             System.out.println(">>> Successfully checked PostgreSQL columns and added user_email/finder_email fields!");
         } catch (Exception e) {
             System.out.println(">>> Database column check complete: " + e.getMessage());
+        }
+
+        // Separate try-block: lookup indexes keep working even if an ALTER above
+        // is incompatible with an existing schema
+        try {
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_items_finder_email ON items (finder_email);");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_claims_item_id ON claims (item_id);");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_comments_item_id ON comments (item_id);");
+        } catch (Exception e) {
+            System.out.println(">>> Index creation skipped: " + e.getMessage());
+        }
+
+        // One-time migration: hash plaintext passwords left over from the old auth system
+        try {
+            List<User> legacyUsers = userRepository.findAll();
+            List<User> toUpgrade = new ArrayList<>();
+            for (User u : legacyUsers) {
+                if (u.getPassword() != null && !u.getPassword().startsWith("$2")) {
+                    u.setPassword(passwordService.encode(u.getPassword()));
+                    toUpgrade.add(u);
+                }
+            }
+            if (!toUpgrade.isEmpty()) {
+                userRepository.saveAll(toUpgrade);
+                System.out.println(">>> Migrated " + toUpgrade.size() + " plaintext password(s) to BCrypt.");
+            }
+        } catch (Exception e) {
+            System.out.println(">>> Password migration skipped: " + e.getMessage());
         }
 
         if (itemRepository.count() == 0) {

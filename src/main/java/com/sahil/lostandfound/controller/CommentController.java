@@ -1,5 +1,6 @@
 package com.sahil.lostandfound.controller;
 
+import com.sahil.lostandfound.config.AuthGuard;
 import com.sahil.lostandfound.entity.Comment;
 import com.sahil.lostandfound.repository.CommentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,9 @@ public class CommentController {
     @Autowired
     private CommentRepository commentRepository;
 
+    @Autowired
+    private AuthGuard authGuard;
+
     @GetMapping("/item/{itemId}")
     public List<Comment> getCommentsByItem(@PathVariable Long itemId) {
         return commentRepository.findByItemIdOrderByIdAsc(itemId);
@@ -27,7 +31,13 @@ public class CommentController {
     }
 
     @PostMapping
-    public ResponseEntity<Comment> addComment(@RequestBody Comment comment) {
+    public ResponseEntity<Comment> addComment(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                              @RequestBody Comment comment) {
+        String actorEmail = authGuard.requireEmail(authHeader);
+        // Stamp the commenter's email so deletion is enforceable server-side
+        if (comment.getUserEmail() == null || comment.getUserEmail().isBlank()) {
+            comment.setUserEmail(actorEmail);
+        }
         if (comment.getTime() == null || comment.getTime().isBlank()) {
             comment.setTime("Just now");
         }
@@ -36,12 +46,14 @@ public class CommentController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteComment(@PathVariable Long id) {
-        if (commentRepository.existsById(id)) {
-            commentRepository.deleteById(id);
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+    public ResponseEntity<Void> deleteComment(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                              @PathVariable Long id) {
+        String actorEmail = authGuard.requireEmail(authHeader);
+        return commentRepository.findById(id).map(existing -> {
+            authGuard.requireOwnership(actorEmail, existing.getUserEmail(), "delete");
+            commentRepository.delete(existing);
+            return ResponseEntity.noContent().<Void>build();
+        }).orElse(ResponseEntity.notFound().build());
     }
 }
 
