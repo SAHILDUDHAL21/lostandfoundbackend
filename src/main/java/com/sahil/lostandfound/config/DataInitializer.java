@@ -4,6 +4,7 @@ import com.sahil.lostandfound.entity.*;
 import com.sahil.lostandfound.repository.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -14,18 +15,6 @@ import java.util.List;
 public class DataInitializer implements CommandLineRunner {
 
     @Autowired
-    private ItemRepository itemRepository;
-
-    @Autowired
-    private ClaimRepository claimRepository;
-
-    @Autowired
-    private CommentRepository commentRepository;
-
-    @Autowired
-    private ScammerRepository scammerRepository;
-
-    @Autowired
     private UserRepository userRepository;
 
     @Autowired
@@ -34,12 +23,8 @@ public class DataInitializer implements CommandLineRunner {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    private static final String AVATAR_1 = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%2330281e'/><circle cx='50' cy='40' r='20' fill='%23faf5e9'/><path d='M20,85 C20,65 35,60 50,60 C65,60 80,65 80,85 Z' fill='%23faf5e9'/></svg>";
-    private static final String AVATAR_2 = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%23574b3c'/><circle cx='50' cy='40' r='20' fill='%23faf5e9'/><path d='M20,85 C20,65 35,60 50,60 C65,60 80,65 80,85 Z' fill='%23faf5e9'/></svg>";
-    private static final String AVATAR_3 = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%2317120d'/><circle cx='50' cy='40' r='20' fill='%23faf5e9'/><path d='M20,85 C20,65 35,60 50,60 C65,60 80,65 80,85 Z' fill='%23faf5e9'/></svg>";
-    
-    private static final String ITEM_WALLET = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'><rect width='400' height='300' fill='%23f1eadb'/><rect x='60' y='60' width='280' height='180' rx='16' fill='%23574b3c' stroke='%2317120d' stroke-width='4'/><rect x='220' y='120' width='100' height='60' rx='8' fill='%23faf5e9' stroke='%2317120d' stroke-width='3'/><circle cx='250' cy='150' r='8' fill='%2317120d'/></svg>";
-    private static final String ITEM_KEYS = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'><rect width='400' height='300' fill='%23f1eadb'/><circle cx='150' cy='150' r='50' fill='none' stroke='%23574b3c' stroke-width='16'/><path d='M185 185 L280 280 L310 250 L290 230 L310 210 L270 170 Z' fill='%2317120d'/></svg>";
+    @Autowired
+    private Environment env;
 
     @Override
     public void run(String... args) throws Exception {
@@ -94,123 +79,48 @@ public class DataInitializer implements CommandLineRunner {
             System.out.println(">>> Password migration skipped: " + e.getMessage());
         }
 
-        if (itemRepository.count() == 0) {
-            Item item1 = new Item(
-                "FOUND",
-                "Titan Leather Wallet & Delhi Metro Smart Card",
-                "Found a brown bi-fold Titan leather wallet containing a Delhi Metro Smart Card near Connaught Place Metro station Gate 2 bench. Initial engraving PS on inner fold.",
-                "Connaught Place Metro Station, New Delhi",
-                "2 hours ago",
-                ITEM_WALLET,
-                "Priya Sharma",
-                "@priya_s",
-                AVATAR_1,
-                "priya@example.com"
-            );
-            item1 = itemRepository.save(item1);
+        // No demo seeding: the database starts EMPTY of posts and scammers.
+        // Users create their own items/claims/comments/scammer flags via the API.
 
-            claimRepository.save(new Claim(
-                item1.getId(),
-                "Aarav Mehta",
-                "aarav@example.com",
-                AVATAR_2,
-                "1 hour ago",
-                "PENDING_VERIFICATION",
-                "Lost my brown Titan wallet near Gate 2 at 2 PM! Has my Delhi Metro pass ending in #4092 and HDFC debit card."
-            ));
+        // Super Admin is seeded ONLY from environment variables — nothing is
+        // hardcoded. On Render/local: SUPER_ADMIN_USERNAME + SUPER_ADMIN_PASSWORD.
+        try {
+            String adminUsername = env.getProperty("super-admin.username", "").trim();
+            String adminPassword = env.getProperty("super-admin.password", "");
 
-            claimRepository.save(new Claim(
-                item1.getId(),
-                "Ananya Iyer",
-                "ananya@example.com",
-                AVATAR_3,
-                "30 mins ago",
-                "UNDER_REVIEW",
-                "Might be my brother’s wallet. It has an initial PS stamp inside."
-            ));
+            if (!adminUsername.isBlank() && !adminPassword.isBlank()) {
+                // The username doubles as the login email for /api/auth/login
+                String normalizedEmail = adminUsername.toLowerCase();
 
-            commentRepository.save(new Comment(
-                item1.getId(),
-                "Rajesh Kumar",
-                "rajesh@example.com",
-                AVATAR_2,
-                "1h 45m ago",
-                "Did you hand it over to Delhi Metro CISF security desk or holding safe?"
-            ));
+                User admin = userRepository.findByEmail(normalizedEmail).orElseGet(() -> {
+                    User created = new User();
+                    created.setEmail(normalizedEmail);
+                    created.setFullName("Super Admin");
+                    created.setPhone("");
+                    created.setAvatar("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%2317120d'/><circle cx='50' cy='40' r='20' fill='%23FFCC00'/><path d='M20,85 C20,65 35,60 50,60 C65,60 80,65 80,85 Z' fill='%23FFCC00'/></svg>");
+                    created.setPassword(passwordService.encode(adminPassword));
+                    created.setRole("SUPER_ADMIN");
+                    return userRepository.save(created);
+                });
 
-            commentRepository.save(new Comment(
-                item1.getId(),
-                "Priya Sharma",
-                "priya@example.com",
-                AVATAR_1,
-                "1h 30m ago",
-                "Holding it safely! Please submit claim proof above with exact card details so we can arrange meet."
-            ));
+                // Upgrade an existing account by the same email to SUPER_ADMIN
+                if (!"SUPER_ADMIN".equalsIgnoreCase(admin.getRole() == null ? "" : admin.getRole())) {
+                    admin.setRole("SUPER_ADMIN");
+                }
 
-            Item item2 = new Item(
-                "FOUND",
-                "Royal Enfield Bike Key & Brass Ring",
-                "Found a set of keys on a brass ring with a Royal Enfield leather key fob while walking near Bandra West Carter Road promenade.",
-                "Bandra West Promenade, Mumbai",
-                "4 hours ago",
-                ITEM_KEYS,
-                "Vikramaditya Reddy",
-                "@vikram_r",
-                AVATAR_3,
-                "vikram@example.com"
-            );
-            item2 = itemRepository.save(item2);
-
-            claimRepository.save(new Claim(
-                item2.getId(),
-                "Siddharth Kapoor",
-                "siddharth@example.com",
-                AVATAR_1,
-                "2 hours ago",
-                "PENDING_VERIFICATION",
-                "Dropped my RE Meteor keys near Carter Road juice center at 5:30 PM! Key ring has a brown leather strap."
-            ));
-
-            commentRepository.save(new Comment(
-                item2.getId(),
-                "Sneha Kulkarni",
-                "sneha@example.com",
-                AVATAR_2,
-                "3 hours ago",
-                "Handed to nearby police booth or holding onto it?"
-            ));
-        }
-
-        if (scammerRepository.count() == 0) {
-            scammerRepository.save(new ScammerProfile(
-                "Rohan Verma",
-                "@rohan_v99",
-                "rohan@example.com",
-                AVATAR_1,
-                4,
-                "Fake Amazon Invoice & Unmatched Serial #",
-                "Flagged Scammer"
-            ));
-
-            scammerRepository.save(new ScammerProfile(
-                "Karan Malhotra",
-                "@karan_m",
-                "karan@example.com",
-                AVATAR_2,
-                3,
-                "Incorrect Wallet Contents & Brand",
-                "Suspicious Claimant"
-            ));
-
-            scammerRepository.save(new ScammerProfile(
-                "Vikramaditya Singh",
-                "@vikram_s",
-                "vikram_s@example.com",
-                AVATAR_3,
-                2,
-                "Failed Engraving Verification",
-                "Under Review"
-            ));
+                // Env stays authoritative: if the stored password no longer matches
+                // the env password (e.g. this email was registered earlier as a
+                // normal user), reset it so the env credentials always log in.
+                if (!passwordService.matches(adminPassword, admin.getPassword())) {
+                    admin.setPassword(passwordService.encode(adminPassword));
+                }
+                userRepository.save(admin);
+                System.out.println(">>> Super admin ensured for '" + adminUsername + "' (role=SUPER_ADMIN).");
+            } else {
+                System.out.println(">>> SUPER_ADMIN_USERNAME / SUPER_ADMIN_PASSWORD not set — no admin seeded.");
+            }
+        } catch (Exception e) {
+            System.out.println(">>> Super admin seeding skipped: " + e.getMessage());
         }
     }
 }

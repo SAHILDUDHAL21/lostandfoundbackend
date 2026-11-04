@@ -120,7 +120,7 @@ public class ItemController {
                                            @PathVariable Long id) {
         String actorEmail = authGuard.requireEmail(authHeader);
         return itemRepository.findById(id).map(existing -> {
-            authGuard.requireOwnership(actorEmail, existing.getFinderEmail(), "delete");
+            authGuard.requireOwnershipOrSuperAdmin(actorEmail, existing.getFinderEmail(), "delete");
             itemRepository.delete(existing);
             return ResponseEntity.noContent().<Void>build();
         }).orElse(ResponseEntity.notFound().build());

@@ -64,10 +64,11 @@ public class ClaimController {
                                                    @RequestParam String status) {
         String actorEmail = authGuard.requireEmail(authHeader);
         return claimRepository.findById(id).map(existing -> {
-            // Only the finder who reported the item may accept/reject a claim
+            // Only the finder who reported the item may accept/reject a claim;
+            // the super admin may moderate claim statuses on ANY post.
             Item parentItem = itemRepository.findById(existing.getItemId()).orElse(null);
             if (parentItem != null) {
-                authGuard.requireOwnership(actorEmail, parentItem.getFinderEmail(), "update this claim's status");
+                authGuard.requireOwnershipOrSuperAdmin(actorEmail, parentItem.getFinderEmail(), "update this claim's status");
             }
             existing.setStatus(status);
             Claim saved = claimRepository.save(existing);
@@ -132,7 +133,8 @@ public class ClaimController {
                                             @PathVariable Long id) {
         String actorEmail = authGuard.requireEmail(authHeader);
         return claimRepository.findById(id).map(existing -> {
-            authGuard.requireOwnership(actorEmail, existing.getUserEmail(), "delete");
+            // Post owner decides the claim; super admin moderates claims on ANY post
+            authGuard.requireOwnershipOrSuperAdmin(actorEmail, existing.getUserEmail(), "delete");
             claimRepository.delete(existing);
             return ResponseEntity.noContent().<Void>build();
         }).orElse(ResponseEntity.notFound().build());

@@ -1,5 +1,6 @@
 package com.sahil.lostandfound.config;
 
+import com.sahil.lostandfound.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,9 +16,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthGuard {
 
     private final JwtUtil jwtUtil;
+    private final UserRepository userRepository;
 
-    public AuthGuard(JwtUtil jwtUtil) {
+    public AuthGuard(JwtUtil jwtUtil, UserRepository userRepository) {
         this.jwtUtil = jwtUtil;
+        this.userRepository = userRepository;
     }
 
     /**
@@ -38,6 +41,14 @@ public class AuthGuard {
         return jwtUtil.extractValidEmail(authHeader.substring(7));
     }
 
+    /** True when the authenticated user carries the SUPER_ADMIN role. */
+    public boolean isSuperAdmin(String email) {
+        if (email == null || email.isBlank()) return false;
+        return userRepository.findByEmail(email)
+                .map(u -> "SUPER_ADMIN".equalsIgnoreCase(u.getRole() == null ? "" : u.getRole()))
+                .orElse(false);
+    }
+
     /**
      * Blocks the action when the record belongs to a different user.
      * Records created before emails were recorded (ownerEmail == null) are
@@ -49,5 +60,14 @@ public class AuthGuard {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Only the original author can " + actionDescription + " this.");
         }
+    }
+
+    /** Ownership OR the SUPER_ADMIN role (used by moderation endpoints):
+     *  lets the super admin delete any post/claim/comment and approve any claim.
+     *  NOTE: intentionally NOT offered to the scammer-wall endpoints — the super
+     *  admin must never be able to remove entries from the Scammer Wall. */
+    public void requireOwnershipOrSuperAdmin(String actorEmail, String ownerEmail, String actionDescription) {
+        if (isSuperAdmin(actorEmail)) return;
+        requireOwnership(actorEmail, ownerEmail, actionDescription);
     }
 }

@@ -50,7 +50,7 @@ public class CommentController {
                                               @PathVariable Long id) {
         String actorEmail = authGuard.requireEmail(authHeader);
         return commentRepository.findById(id).map(existing -> {
-            authGuard.requireOwnership(actorEmail, existing.getUserEmail(), "delete");
+            authGuard.requireOwnershipOrSuperAdmin(actorEmail, existing.getUserEmail(), "delete");
             commentRepository.delete(existing);
             return ResponseEntity.noContent().<Void>build();
         }).orElse(ResponseEntity.notFound().build());
